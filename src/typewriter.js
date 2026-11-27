@@ -11,6 +11,7 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
   let awaitingComposition = false;
   let viewing = false;
   let viewedPage = 0;
+  let exporting = false;
 
   host.dataset.mode = 'edit';
   host.innerHTML = `
@@ -22,7 +23,7 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
           <button type="button" data-mode="view" aria-pressed="false">View</button>
           <button type="button" data-mode="edit" aria-pressed="true">Edit</button>
         </div>
-        <button class="toolbar-button view-download" data-download type="button" hidden>Download <span aria-hidden="true">↓</span></button>
+        <button class="toolbar-button view-download" data-download type="button" hidden><span>Download PDF</span> <span aria-hidden="true">↓</span></button>
         <details class="controls">
           <summary class="toolbar-button">Controls <span class="chevron" aria-hidden="true"></span></summary>
           <div class="controls-panel">
@@ -43,7 +44,7 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
               <label>Line spacing <select class="spacing"><option value="2">Single</option><option value="3">1.5</option><option value="4">Double</option><option value="6">Triple</option></select></label>
               <label class="sound-control">Typewriter sound <input class="sound" type="checkbox"></label>
             </section>
-            <button class="download" data-download type="button">Download .txt <span aria-hidden="true">↓</span></button>
+            <button class="download" data-download type="button"><span>Download PDF</span> <span aria-hidden="true">↓</span></button>
           </div>
         </details>
       </div>
@@ -65,7 +66,8 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
         <button type="button" class="next-page" aria-label="Next page">›</button>
       </nav>
     </footer>
-    <p class="storage-status" role="status" hidden>Browser storage is unavailable. Download a copy to keep your writing.</p>`;
+    <p class="storage-status" role="status" hidden>Browser storage is unavailable. Download a copy to keep your writing.</p>
+    <p class="storage-status export-status" role="status" hidden>Couldn’t create the PDF. Try downloading again.</p>`;
 
   const title = host.querySelector('.draft-title');
   const viewport = host.querySelector('.sheet-window');
@@ -88,6 +90,7 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
   const spacing = host.querySelector('.spacing');
   const sound = host.querySelector('.sound');
   const downloads = host.querySelectorAll('[data-download]');
+  const exportNotice = host.querySelector('.export-status');
   const release = host.querySelector('[data-action="release"]');
   const stop = host.querySelector('[data-action="stop"]');
   const shift = host.querySelector('[data-action="shift"]');
@@ -193,7 +196,10 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
   }
 
   function updateDownloads() {
-    for (const button of downloads) button.disabled = !body;
+    for (const button of downloads) {
+      button.disabled = !body || exporting;
+      button.firstElementChild.textContent = exporting ? 'Making PDF…' : 'Download PDF';
+    }
   }
 
   function commit() {
@@ -434,14 +440,30 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
       }
     });
   }
-  function downloadPage() {
-    const url = URL.createObjectURL(new Blob([body], { type: 'text/plain;charset=utf-8' }));
-    const link = document.createElement('a');
-    const filename = title.value.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-');
-    link.href = url;
-    link.download = `${filename || 'Untitled page'}.txt`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  async function downloadPage() {
+    if (exporting || !body) return;
+    exporting = true;
+    exportNotice.hidden = true;
+    updateDownloads();
+    const documentTitle = title.value.trim() || 'Untitled page';
+    try {
+      const { exportPdf } = await import('./export-pdf.js');
+      await document.fonts.ready;
+      if (signal.aborted) return;
+      const file = await exportPdf(sheets.map((impressions) => impressions.parentElement), documentTitle);
+      const link = document.createElement('a');
+      const filename = documentTitle.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-');
+      const url = URL.createObjectURL(file);
+      link.href = url;
+      link.download = `${filename}.pdf`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      exportNotice.hidden = false;
+    } finally {
+      exporting = false;
+      updateDownloads();
+    }
   }
   for (const button of downloads) listen(button, 'click', downloadPage);
 
