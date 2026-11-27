@@ -3,22 +3,22 @@ import { PDFDocument } from 'pdf-lib';
 const letter = { width: 612, height: 792 };
 const dpi = 300;
 
-function captureSheet(sheet) {
+function captureSheet(sheet, scale) {
   const bounds = sheet.getBoundingClientRect();
   const glyphs = Array.from(sheet.querySelectorAll('.type-cell > span'), (glyph) => {
     const { left, top } = glyph.getBoundingClientRect();
     const style = getComputedStyle(glyph);
     return {
       text: glyph.textContent,
-      x: left - bounds.left,
-      y: top - bounds.top,
+      x: (left - bounds.left) / scale,
+      y: (top - bounds.top) / scale,
       font: `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
       lineHeight: parseFloat(style.lineHeight),
       ink: style.color,
       opacity: Number(style.opacity),
     };
   });
-  return { width: bounds.width, height: bounds.height, glyphs };
+  return { width: bounds.width / scale, height: bounds.height / scale, glyphs };
 }
 
 function drawSheet(context, { width, height, glyphs }) {
@@ -39,8 +39,8 @@ function drawSheet(context, { width, height, glyphs }) {
   }
 }
 
-export async function exportPdf(sheets, title) {
-  const pages = sheets.map(captureSheet);
+export async function exportPdf(sheets, title, scale) {
+  const pages = sheets.map((sheet) => captureSheet(sheet, scale));
   const pdf = await PDFDocument.create();
   pdf.setTitle(title);
   pdf.setCreator('Spool');

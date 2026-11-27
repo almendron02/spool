@@ -138,7 +138,9 @@ h1, h2 { font-family: var(--serif); font-weight: 400; }
   text-overflow: ellipsis;
 }
 .draft-title::placeholder { color: var(--muted); opacity: 1; }
+.room-menu-toggle { display: none; }
 .room-tools { display: flex; align-items: center; gap: 10px; justify-self: end; }
+.writing-room[data-mode="edit"] .quick-download { display: none; }
 .document-mode { display: flex; padding: 3px; gap: 2px; border: 1px solid #ebebeb; border-radius: 99px; background: #f5f5f5; }
 .document-mode button {
   min-height: 28px;
@@ -320,17 +322,22 @@ h1, h2 { font-family: var(--serif); font-weight: 400; }
   overflow-anchor: none;
   scrollbar-gutter: stable both-edges;
 }
-.writing-room[data-mode="view"] .sheet-track { min-height: 100%; height: auto; padding-block: 40px 56px; cursor: default; }
+.writing-room[data-mode="view"] .sheet-track {
+  --reader-top: 40px;
+  --reader-bottom: 56px;
+  --reader-scale: 1;
+  --sheet-count: 1;
+  height: max(100%, calc((var(--sheet-height) * var(--sheet-count) + var(--sheet-gap) * (var(--sheet-count) - 1)) * var(--reader-scale) + var(--reader-top) + var(--reader-bottom)));
+  cursor: default;
+}
 .writing-room[data-mode="view"] .paper-stack {
-  display: grid;
-  gap: var(--sheet-gap);
-  position: relative;
-  top: auto;
+  top: var(--reader-top);
   left: 50%;
   translate: -50% 0;
+  transform: scale(var(--reader-scale));
+  transform-origin: center top;
   transition: none;
 }
-.writing-room[data-mode="view"] .sheet { position: relative; top: auto; }
 .writing-room[data-mode="view"] :is(.typing-machine, .keystroke-input, .type-position) { display: none; }
 .writing-room[data-mode="view"] .margin-status { visibility: hidden; }
 .room-footer {
@@ -376,10 +383,65 @@ h1, h2 { font-family: var(--serif); font-weight: 400; }
   .hero-image { width: min(100%, 400px); }
   .library-heading { margin-bottom: 25px; }
   .writing-room { --typing-font: 400 17.5px/1 "Special Elite", "Courier New", monospace; }
-  .sheet-track { --strike-inset: min(36%, clamp(114px, 24dvh, 205px)); }
-  .room-footer { grid-template-columns: minmax(0, 1fr) auto; }
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1000px) {
+  .writing-room { -webkit-tap-highlight-color: #00000010; -webkit-text-size-adjust: 100%; }
+  .room-header {
+    grid-template-columns: minmax(62px, 1fr) minmax(0, 3fr) minmax(62px, 1fr);
+    gap: 6px;
+    min-height: 56px;
+    padding: 4px 12px;
+  }
+  .back-link { display: inline-flex; align-items: center; min-height: 44px; }
+  .room-menu-toggle {
+    display: grid;
+    place-items: center;
+    justify-self: end;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: #333;
+  }
+  .room-menu-toggle[aria-expanded="true"] { border-color: #ebebeb; background: #f7f7f7; }
+  .menu-icon { position: relative; width: 17px; height: 1.5px; border-radius: 2px; background: currentColor; }
+  .menu-icon::before, .menu-icon::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: currentColor; }
+  .menu-icon::before { translate: 0 -5px; }
+  .menu-icon::after { translate: 0 5px; }
+  .room-menu-toggle[aria-expanded="true"] .menu-icon { background: transparent; }
+  .room-menu-toggle[aria-expanded="true"] .menu-icon::before { translate: none; rotate: 45deg; }
+  .room-menu-toggle[aria-expanded="true"] .menu-icon::after { translate: none; rotate: -45deg; }
+  .room-tools {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 12px;
+    width: min(336px, calc(100% - 24px));
+    max-height: calc(var(--room-height, 100dvh) - 68px);
+    overflow: auto;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid #e5e5e5;
+    border-radius: 13px;
+    background: #fff;
+    box-shadow: 0 16px 44px #00000014, 0 2px 6px #00000006;
+  }
+  .room-menu-toggle[aria-expanded="true"] + .room-tools { display: grid; }
+  .writing-room[data-mode="edit"] .quick-download { display: flex; }
+  .document-mode button { flex: 1; min-height: 36px; }
+  .toolbar-button:not([hidden]) { justify-content: space-between; width: 100%; min-height: 44px; }
+  .controls-panel { position: static; width: auto; max-height: none; margin: 10px 0 2px; padding: 0; border: 0; box-shadow: none; }
+  .controls-panel .download { display: none; }
+  .machine-actions button { min-height: 44px; }
+  .sheet-track { --strike-inset: min(45%, calc(75vw * 557 / 1920 + 18px)); }
+  .typing-machine { width: 75vw; }
+  .writing-room[data-mode="view"] .sheet-track { --reader-top: 18px; --reader-bottom: 30px; }
+  .room-footer { grid-template-columns: minmax(0, 1fr) auto; min-height: 45px; }
   .margin-status { grid-column: 1; padding-inline: 12px; text-align: left; }
   .page-navigation:not([hidden]) { grid-column: 2; }
+  .page-navigation button { width: 40px; height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .paper-stack { transition: none; }

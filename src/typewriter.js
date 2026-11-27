@@ -11,6 +11,8 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
   let awaitingComposition = false;
   let viewing = false;
   let viewedPage = 0;
+  let readerScale = 1;
+  let readScrollTarget = -1;
   let exporting = false;
 
   host.dataset.mode = 'edit';
@@ -18,12 +20,15 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
     <header class="room-header">
       <a class="back-link" href="#library"><span aria-hidden="true">←</span> Library</a>
       <input class="draft-title" aria-label="Page title" maxlength="120" placeholder="Untitled page">
-      <div class="room-tools">
+      <button class="room-menu-toggle" type="button" aria-label="Document menu" aria-expanded="false" aria-controls="room-tools">
+        <span class="menu-icon" aria-hidden="true"></span>
+      </button>
+      <div class="room-tools" id="room-tools">
         <div class="document-mode" role="group" aria-label="Document mode">
           <button type="button" data-mode="view" aria-pressed="false">View</button>
           <button type="button" data-mode="edit" aria-pressed="true">Edit</button>
         </div>
-        <button class="toolbar-button view-download" data-download type="button" hidden><span>Download PDF</span> <span aria-hidden="true">↓</span></button>
+        <button class="toolbar-button quick-download" data-download type="button"><span>Download PDF</span> <span aria-hidden="true">↓</span></button>
         <details class="controls">
           <summary class="toolbar-button">Controls <span class="chevron" aria-hidden="true"></span></summary>
           <div class="controls-panel">
@@ -69,7 +74,10 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
     <p class="storage-status" role="status" hidden>Browser storage is unavailable. Download a copy to keep your writing.</p>
     <p class="storage-status export-status" role="status" hidden>Couldn’t create the PDF. Try downloading again.</p>`;
 
+  const header = host.querySelector('.room-header');
   const title = host.querySelector('.draft-title');
+  const roomMenu = host.querySelector('.room-menu-toggle');
+  const roomTools = host.querySelector('.room-tools');
   const viewport = host.querySelector('.sheet-window');
   const track = host.querySelector('.sheet-track');
   const stack = host.querySelector('.paper-stack');
@@ -79,7 +87,6 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
   const controls = host.querySelector('.controls');
   const controlsButton = controls.querySelector('summary');
   const modeButtons = host.querySelectorAll('.document-mode button');
-  const viewDownload = host.querySelector('.view-download');
   const notice = host.querySelector('.margin-status');
   const pageNavigation = host.querySelector('.page-navigation');
   const pageCount = host.querySelector('.page-count');
@@ -115,6 +122,7 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
   }
 
   function sheetFor(index) {
+    if (index < sheets.length) return sheets[index];
     while (sheets.length <= index) {
       const sheet = document.createElement('div');
       sheet.className = 'sheet';
@@ -127,6 +135,7 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
       stack.append(sheet);
       sheets.push(impressions);
     }
+    track.style.setProperty('--sheet-count', sheets.length);
     return sheets[index];
   }
 
@@ -283,7 +292,24 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
     viewedPage = page;
     viewport.scrollTop = sheets[page].parentElement.getBoundingClientRect().top
       - sheets[0].parentElement.getBoundingClientRect().top;
+    readScrollTarget = viewport.scrollTop;
     updatePageNavigation(page);
+  }
+
+  function fitReadPages() {
+    const sheetWidth = parseFloat(getComputedStyle(stack).width);
+    const scale = Math.min(1, host.clientWidth * 0.9 / sheetWidth);
+    if (scale === readerScale) return false;
+    readerScale = scale;
+    track.style.setProperty('--reader-scale', scale);
+    return true;
+  }
+
+  function closeRoomMenu() {
+    if (roomMenu.getAttribute('aria-expanded') !== 'true') return false;
+    roomMenu.setAttribute('aria-expanded', 'false');
+    controls.open = false;
+    return true;
   }
 
   function setMode(mode) {
@@ -292,12 +318,12 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
     host.dataset.mode = mode;
     controls.open = false;
     controls.hidden = viewing;
-    viewDownload.hidden = !viewing;
     input.disabled = viewing;
     viewport.tabIndex = viewing ? 0 : -1;
     for (const button of modeButtons) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
     if (viewing) {
       jiggle?.cancel();
+      fitReadPages();
       showReadPage(Math.floor(paper.row / rowsPerPage));
     } else {
       viewport.scrollTop = 0;
@@ -348,7 +374,7 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
   listen(input, 'keydown', (event) => {
     if (viewing || event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') {
-      controlsButton.focus();
+      (roomMenu.getClientRects().length ? roomMenu : controlsButton).focus();
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey || (event.key === 'Tab' && event.shiftKey)) return;
@@ -401,24 +427,43 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
     input.focus({ preventScroll: true });
   });
   listen(title, 'input', commit);
-  for (const button of modeButtons) listen(button, 'click', () => setMode(button.dataset.mode));
+  listen(roomMenu, 'click', () => {
+    if (!closeRoomMenu()) roomMenu.setAttribute('aria-expanded', 'true');
+  });
+  for (const button of modeButtons) listen(button, 'click', () => {
+    setMode(button.dataset.mode);
+    if (closeRoomMenu() && document.activeElement !== input) roomMenu.focus();
+  });
+  listen(window, 'resize', () => {
+    if (!roomMenu.getClientRects().length) closeRoomMenu();
+    if (viewing && fitReadPages()) showReadPage(viewedPage);
+  });
   listen(viewport, 'scroll', () => {
     if (!viewing || sheets.length < 2) return;
+    if (Math.abs(viewport.scrollTop - readScrollTarget) < 1) return;
+    readScrollTarget = -1;
     const pageStep = sheets[1].parentElement.getBoundingClientRect().top
       - sheets[0].parentElement.getBoundingClientRect().top;
-    const page = Math.min(sheets.length - 1, Math.floor((viewport.scrollTop + 80) / pageStep));
+    const maxScroll = viewport.scrollHeight - viewport.clientHeight;
+    const page = maxScroll > 0 && viewport.scrollTop >= maxScroll - 1
+      ? sheets.length - 1
+      : Math.min(sheets.length - 1, Math.floor((viewport.scrollTop + Math.min(80, pageStep / 4)) / pageStep));
     if (page !== viewedPage) {
       viewedPage = page;
       updatePageNavigation(page);
     }
   });
   listen(document, 'pointerdown', (event) => {
+    if (!roomTools.contains(event.target) && !roomMenu.contains(event.target)) closeRoomMenu();
     if (controls.open && !controls.contains(event.target)) controls.open = false;
   });
-  listen(controls, 'keydown', (event) => {
-    if (event.key === 'Escape' && controls.open) {
+  listen(header, 'keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (controls.open) {
       controls.open = false;
       controlsButton.focus();
+    } else if (closeRoomMenu()) {
+      roomMenu.focus();
     }
   });
   listen(previousPage, 'click', () => goToPage(-1));
@@ -436,6 +481,7 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
       action(name);
       if (name !== 'stop' && name !== 'shift') {
         controls.open = false;
+        closeRoomMenu();
         input.focus({ preventScroll: true });
       }
     });
@@ -450,7 +496,11 @@ export function mountTypewriter(host, { draft, settings, onSettingsChange, onEdi
       const { exportPdf } = await import('./export-pdf.js');
       await document.fonts.ready;
       if (signal.aborted) return;
-      const file = await exportPdf(sheets.map((impressions) => impressions.parentElement), documentTitle);
+      const file = await exportPdf(
+        sheets.map((impressions) => impressions.parentElement),
+        documentTitle,
+        viewing ? readerScale : 1,
+      );
       const link = document.createElement('a');
       const filename = documentTitle.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-');
       const url = URL.createObjectURL(file);
